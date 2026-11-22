@@ -4,11 +4,18 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from .models import Camera, PPERule, Violation, Zone
+from django.contrib.auth.models import Group, User
+from .models import Camera, CameraSummary, PPERule, Violation, Zone   # + CameraSummary
 
 
+def make_user(username, role=None):
+    user = User.objects.create_user(username, password="pass12345")
+    if role:
+        user.groups.add(Group.objects.get(name=role))
+    return user
 @override_settings(ML_API_KEY="")
 class ViolationApiTests(APITestCase):
+    self.client.force_authenticate(make_user("op_patch", "Operator"))
     url = "/api/violations/"
 
     def setUp(self):
@@ -110,13 +117,14 @@ class ViolationApiTests(APITestCase):
 
     @override_settings(ML_API_KEY="secret")
     def test_api_key_required(self):
-        self.assertEqual(self.post(self.event()).status_code, 403)
+        self.assertEqual(self.post(self.event()).status_code, 401)
         r = self.post(self.event(), HTTP_X_API_KEY="secret")
         self.assertEqual(r.status_code, 201)
 
 
 @override_settings(ML_API_KEY="")
 class SummaryApiTests(APITestCase):
+    self.client.force_authenticate(make_user("op_summary", "Operator"))
     def setUp(self):
         self.camera = Camera.objects.create(name="Cam 1")
 
@@ -133,3 +141,45 @@ class SummaryApiTests(APITestCase):
         r = self.client.post("/api/summaries/", {
             "camera": self.camera.id, "people_checked": 1, "violators": 5}, format="json")
         self.assertEqual(r.status_code, 400)
+
+@override_settings(ML_API_KEY="")
+class RolesTests(APITestCase):
+    def setUp(self):
+        self.camera = Camera.objects.create(name="Cam 1")
+        self.admin = make_user("boss", "Admin")
+        self.operator = make_user("op", "Operator")
+        self.norole = make_user("nobody")
+
+    def test_anonymous_gets_401(self):
+        self.assertEqual(self.client.get("/api/cameras/").status_code, 401)
+
+    def test_user_without_role_gets_403(self):
+        self.client.force_authenticate(self.norole)
+        self.assertEqual(self.client.get("/api/cameras/").status_code, 403)
+
+    def test_operator_reads_but_cannot_create_camera(self):
+        self.client.force_authenticate(self.operator)
+        self.assertEqual(self.client.get("/api/cameras/").status_code, 200)
+        r = self.client.post("/api/cameras/", {"name": "Cam 2"}, format="json")
+        self.assertEqual(r.status_code, 403)
+
+    def test_admin_creates_camera(self):
+        self.client.force_authenticate(self.admin)
+        r = self.client.post("/api/cameras/", {"name": "Cam 2"}, format="json")
+        self.assertEqual(r.status_code, 201)
+
+    def test_login_and_me(self):
+        r = self.client.post("/api/auth/login/", {"username": "op", "password": "pass12345"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["access"])
+        me = self.client.get("/api/auth/me/")
+        self.assertEqual(me.data, {"username": "op", "role": "operator"})
+
+    def test_ml_still_posts_without_jwt(self):
+        zone = Zone.objects.create(camera=self.camera, name="Цех")
+        PPERule.objects.create(zone=zone, code="NO_HELMET")
+        r = self.client.post("/api/violations/", {
+            "camera_id": self.camera.id, "track_id": 1, "frame_number": 1,
+            "timestamp": timezone.now().isoformat(), "bbox": [1, 1, 50, 90],
+            "violations": [{"code": "NO_HELMET", "confidence": 0.9}]}, format="json")
+        self.assertEqual(r.status_code, 201)

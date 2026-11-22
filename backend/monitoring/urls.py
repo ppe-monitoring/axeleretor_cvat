@@ -1,8 +1,8 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from .views import (CameraSummaryViewSet, CameraViewSet, PPERuleViewSet,
+from .stats import StatsView          
+from .views import (CameraSummaryViewSet, CameraViewSet, MeView, PPERuleViewSet,
                     VideoFileViewSet, ViolationViewSet, ZoneViewSet)
-
 router = DefaultRouter()
 router.register("cameras", CameraViewSet, basename="camera")
 router.register("zones", ZoneViewSet, basename="zone")
@@ -11,4 +11,8 @@ router.register("videos", VideoFileViewSet, basename="video")
 router.register("violations", ViolationViewSet, basename="violation")
 router.register("summaries", CameraSummaryViewSet, basename="summary")
 
-urlpatterns = [path("", include(router.urls))]
+urlpatterns = [
+    path("stats/", StatsView.as_view(), name="stats"),
+    path("auth/me/", MeView.as_view(), name="me"),
+    path("", include(router.urls)),
+]

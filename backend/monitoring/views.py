@@ -2,19 +2,21 @@ import logging
 
 from django.db.models import Max
 from django.utils.dateparse import parse_datetime
-from drf_spectacular.utils import (OpenApiExample, OpenApiParameter,
-                                   extend_schema, extend_schema_view)
+from drf_spectacular.utils import OpenApiExample, OpenApiParameter,extend_schema, extend_schema_view, OpenApiTypes
 from rest_framework import mixins, viewsets
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from .models import Camera, CameraSummary, PPERule, VideoFile, Violation, Zone
-from .permissions import MLApiKey
 from .serializers import (CameraSerializer, CameraSummarySerializer,
                           PPERuleSerializer, VideoFileSerializer,
                           ViolationEventSerializer, ViolationSerializer,
                           ViolationStatusSerializer, ZoneSerializer)
 from .services import register_event
+
+from rest_framework.views import APIView
+from .permissions import (AdminWriteOperatorRead, MLApiKey,
+                          OperatorCanChangeStatus, user_role)
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +30,7 @@ API_KEY_PARAM = OpenApiParameter(
 )
 class CameraViewSet(viewsets.ModelViewSet):
     serializer_class = CameraSerializer
-
+    permission_classes = [AdminWriteOperatorRead]
     def get_queryset(self):
         return Camera.objects.annotate(ml_last_seen=Max("summaries__timestamp")).order_by("id")
 
@@ -40,7 +42,7 @@ class CameraViewSet(viewsets.ModelViewSet):
 )
 class ZoneViewSet(viewsets.ModelViewSet):
     serializer_class = ZoneSerializer
-
+    permission_classes = [AdminWriteOperatorRead]
     def get_queryset(self):
         qs = Zone.objects.all().prefetch_related("rules").order_by("id")
         camera = self.request.query_params.get("camera")
@@ -50,6 +52,7 @@ class ZoneViewSet(viewsets.ModelViewSet):
 class PPERuleViewSet(viewsets.ModelViewSet):
     queryset = PPERule.objects.all().order_by("id")
     serializer_class = PPERuleSerializer
+    permission_classes = [AdminWriteOperatorRead]
 
 
 class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
@@ -58,6 +61,7 @@ class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
     queryset = VideoFile.objects.all().order_by("-uploaded_at")
     serializer_class = VideoFileSerializer
     parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [AdminWriteOperatorRead]
 
 
 @extend_schema_view(
@@ -75,7 +79,7 @@ class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
 class CameraSummaryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
                            viewsets.GenericViewSet):
     serializer_class = CameraSummarySerializer
-
+    permission_classes = [AdminWriteOperatorRead]
     def get_permissions(self):
         return [MLApiKey()] if self.action == "create" else super().get_permissions()
 
@@ -125,7 +129,7 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                        mixins.CreateModelMixin, mixins.UpdateModelMixin,
                        viewsets.GenericViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
-
+    permission_classes = [OperatorCanChangeStatus]
     def get_serializer_class(self):
         return ViolationStatusSerializer if self.action == "partial_update" else ViolationSerializer
 
@@ -185,3 +189,11 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         code = 201 if not errors else (207 if results else 400)
         return Response({"saved": len(results), "rejected": len(errors),
                          "results": results, "errors": errors}, status=code)
+
+    class MeView(APIView):
+        """Кто я: фронтенд по role показывает или скрывает кнопки."""
+
+    @extend_schema(summary="Текущий пользователь и его роль (admin / operator / null)",
+                    responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        return Response({"username": request.user.username, "role": user_role(request.user)})
