@@ -3,7 +3,7 @@ from django.db import migrations
 
 def create_roles(apps, schema_editor):
     Group = apps.get_model("auth", "Group")
-    for name in ("Admin", "Operator"):
+    for name in ("Admin", "Manager", "Employee"):
         Group.objects.get_or_create(name=name)
 
 

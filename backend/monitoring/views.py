@@ -15,8 +15,8 @@ from .serializers import (CameraSerializer, CameraSummarySerializer,
 from .services import register_event
 
 from rest_framework.views import APIView
-from .permissions import (AdminWriteOperatorRead, MLApiKey,
-                          OperatorCanChangeStatus, user_role)
+from .permissions import (AdminWriteManagerRead, MLApiKey,
+                          ViolationAcces, user_role)
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ API_KEY_PARAM = OpenApiParameter(
 )
 class CameraViewSet(viewsets.ModelViewSet):
     serializer_class = CameraSerializer
-    permission_classes = [AdminWriteOperatorRead]
+    permission_classes = [AdminWriteManagerRead]
     def get_queryset(self):
         return Camera.objects.annotate(ml_last_seen=Max("summaries__timestamp")).order_by("id")
 
@@ -42,7 +42,7 @@ class CameraViewSet(viewsets.ModelViewSet):
 )
 class ZoneViewSet(viewsets.ModelViewSet):
     serializer_class = ZoneSerializer
-    permission_classes = [AdminWriteOperatorRead]
+    permission_classes = [AdminWriteManagerRead]
     def get_queryset(self):
         qs = Zone.objects.all().prefetch_related("rules").order_by("id")
         camera = self.request.query_params.get("camera")
@@ -52,7 +52,7 @@ class ZoneViewSet(viewsets.ModelViewSet):
 class PPERuleViewSet(viewsets.ModelViewSet):
     queryset = PPERule.objects.all().order_by("id")
     serializer_class = PPERuleSerializer
-    permission_classes = [AdminWriteOperatorRead]
+    permission_classes = [AdminWriteManagerRead]
 
 
 class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
@@ -61,7 +61,7 @@ class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
     queryset = VideoFile.objects.all().order_by("-uploaded_at")
     serializer_class = VideoFileSerializer
     parser_classes = [MultiPartParser, FormParser]
-    permission_classes = [AdminWriteOperatorRead]
+    permission_classes = [AdminWriteManagerRead]
 
 
 @extend_schema_view(
@@ -79,7 +79,7 @@ class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
 class CameraSummaryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
                            viewsets.GenericViewSet):
     serializer_class = CameraSummarySerializer
-    permission_classes = [AdminWriteOperatorRead]
+    permission_classes = [AdminWriteManagerRead]
     def get_permissions(self):
         return [MLApiKey()] if self.action == "create" else super().get_permissions()
 
@@ -129,7 +129,7 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                        mixins.CreateModelMixin, mixins.UpdateModelMixin,
                        viewsets.GenericViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
-    permission_classes = [OperatorCanChangeStatus]
+    permission_classes = [ViolationAcces]
     def get_serializer_class(self):
         return ViolationStatusSerializer if self.action == "partial_update" else ViolationSerializer
 
@@ -147,6 +147,8 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             qs = qs.filter(timestamp__gte=parse_datetime(p["date_from"]))
         if p.get("date_to") and parse_datetime(p["date_to"]):
             qs = qs.filter(timestamp__lte=parse_datetime(p["date_to"]))
+        if user_role(self.request.user) == "employee":
+            qs = qs.filter(employee__user=self.request.user)
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -187,13 +189,14 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             return Response({"results": results}, status=201 if created else 200)
 
         code = 201 if not errors else (207 if results else 400)
+
         return Response({"saved": len(results), "rejected": len(errors),
                          "results": results, "errors": errors}, status=code)
 
     class MeView(APIView):
         """Кто я: фронтенд по role показывает или скрывает кнопки."""
 
-    @extend_schema(summary="Текущий пользователь и его роль (admin / operator / null)",
+    @extend_schema(summary="Текущий пользователь и его роль (admin / Manager / null)",
                     responses=OpenApiTypes.OBJECT)
     def get(self, request):
         return Response({"username": request.user.username, "role": user_role(request.user)})

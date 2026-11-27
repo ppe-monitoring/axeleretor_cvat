@@ -2,7 +2,7 @@ import secrets
 
 from django.conf import settings
 from rest_framework.permissions import SAFE_METHODS, BasePermission
-ADMIN, OPERATOR = "Admin", "Operator"
+ADMIN, MANAGER, EMPLOYEE = "Admin", "Manager", "Employee"
 
 class MLApiKey(BasePermission):
     """POST от ML: заголовок X-API-Key. Если ML_API_KEY пуст, проверка выключена."""
@@ -23,26 +23,22 @@ def has_role(user, *roles) -> bool:
 
 
 def user_role(user):
-    if has_role(user, ADMIN):
-        return "admin"
-    if has_role(user, OPERATOR):
-        return "operator"
+    if has_role(user, ADMIN): return "admin"
+    if has_role(user, MANAGER): return "manager"
+    if has_role(user, EMPLOYEE): return "employee"
     return None
 
-
-class AdminWriteOperatorRead(BasePermission):
-    """Admin: всё. Operator: только чтение. Без роли: ничего."""
-
+class AdminWriteManagerRead(BasePermission):
     def has_permission(self, request, view):
         if request.method in SAFE_METHODS:
-            return has_role(request.user, ADMIN, OPERATOR)
+            return has_role(request.user, ADMIN, MANAGER)
         return has_role(request.user, ADMIN)
 
-
-class OperatorCanChangeStatus(BasePermission):
-    """Для нарушений: чтение и PATCH у Admin и Operator."""
-
+class ViolationAccess(BasePermission):   
     def has_permission(self, request, view):
-        if request.method in SAFE_METHODS or request.method == "PATCH":
-            return has_role(request.user, ADMIN, OPERATOR)
-        return False    
+        if request.method in SAFE_METHODS:
+            return has_role(request.user, ADMIN, MANAGER, EMPLOYEE)
+        if request.method == "PATCH":
+            return has_role(request.user, ADMIN, MANAGER)
+        return False
+   

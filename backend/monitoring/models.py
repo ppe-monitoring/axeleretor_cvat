@@ -70,6 +70,8 @@ class Employee(models.Model):
     position = models.CharField(max_length=200, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, null=True, blank=True,
+                            on_delete=models.SET_NULL, related_name="employee_profile")
 
     def __str__(self):
         return f"{self.full_name} ({self.external_id})"

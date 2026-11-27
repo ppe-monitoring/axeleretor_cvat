@@ -15,7 +15,7 @@ def make_user(username, role=None):
     return user
 @override_settings(ML_API_KEY="")
 class ViolationApiTests(APITestCase):
-    self.client.force_authenticate(make_user("op_patch", "Operator"))
+    self.client.force_authenticate(make_user("op_patch", "Manager"))
     url = "/api/violations/"
 
     def setUp(self):
@@ -124,7 +124,7 @@ class ViolationApiTests(APITestCase):
 
 @override_settings(ML_API_KEY="")
 class SummaryApiTests(APITestCase):
-    self.client.force_authenticate(make_user("op_summary", "Operator"))
+    self.client.force_authenticate(make_user("op_summary", "Manager"))
     def setUp(self):
         self.camera = Camera.objects.create(name="Cam 1")
 
@@ -147,7 +147,7 @@ class RolesTests(APITestCase):
     def setUp(self):
         self.camera = Camera.objects.create(name="Cam 1")
         self.admin = make_user("boss", "Admin")
-        self.operator = make_user("op", "Operator")
+        self.Manager = make_user("op", "Manager")
         self.norole = make_user("nobody")
 
     def test_anonymous_gets_401(self):
@@ -157,8 +157,8 @@ class RolesTests(APITestCase):
         self.client.force_authenticate(self.norole)
         self.assertEqual(self.client.get("/api/cameras/").status_code, 403)
 
-    def test_operator_reads_but_cannot_create_camera(self):
-        self.client.force_authenticate(self.operator)
+    def test_Manager_reads_but_cannot_create_camera(self):
+        self.client.force_authenticate(self.Manager)
         self.assertEqual(self.client.get("/api/cameras/").status_code, 200)
         r = self.client.post("/api/cameras/", {"name": "Cam 2"}, format="json")
         self.assertEqual(r.status_code, 403)
@@ -173,7 +173,7 @@ class RolesTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["access"])
         me = self.client.get("/api/auth/me/")
-        self.assertEqual(me.data, {"username": "op", "role": "operator"})
+        self.assertEqual(me.data, {"username": "op", "role": "Manager"})
 
     def test_ml_still_posts_without_jwt(self):
         zone = Zone.objects.create(camera=self.camera, name="Цех")

@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import CameraSummary, Violation
-from .permissions import AdminWriteOperatorRead
+from .permissions import AdminWriteManagerRead
 
 
 def _datetime_param(params, name):
@@ -34,7 +34,7 @@ def _int_param(params, name):
 
 
 class StatsView(APIView):
-    permission_classes = [AdminWriteOperatorRead]
+    permission_classes = [AdminWriteManagerRead]
 
     @extend_schema(
         summary="Статистика нарушений для дашборда",
