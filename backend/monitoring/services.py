@@ -1,5 +1,5 @@
 from datetime import timedelta
-
+from .notifications import notify_violation
 import cv2
 from django.db import transaction
 
@@ -73,6 +73,28 @@ def register_event(d: dict):
                 frame_number=d.get("frame_number"), last_frame_number=d.get("frame_number"),
                 timestamp=ts, ended_at=ts, frames_count=1,
                 bbox_x1=x1, bbox_y1=y1, bbox_x2=x2, bbox_y2=y2, confidence=conf,
+                priority=(Violation.Priority.HIGH if d["zone"] and d["zone"].is_dangerous else Violation.Priority.NORMAL),
             )
             out.append((v, True))
+            notify_violation(v)
     return out
+def point_in_polygon(x, y, poly):
+    """Луч вправо от точки: нечётное число пересечений рёбер = внутри."""
+    inside = False
+    for i in range(len(poly)):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % len(poly)]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
+def zone_for_bbox(zones, bbox, frame_w, frame_h):
+    if not frame_w or not frame_h:
+        return None
+    x1, _, x2, y2 = bbox
+    px, py = (x1 + x2) / 2 / frame_w, y2 / frame_h
+    hits = [z for z in zones if z.polygon and len(z.polygon) >= 3
+            and point_in_polygon(px, py, z.polygon)]
+    hits.sort(key=lambda z: not z.is_dangerous)   # опасная важнее при пересечении
+    return hits[0] if hits else None

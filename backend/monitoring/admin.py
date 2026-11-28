@@ -1,6 +1,6 @@
 from django.contrib import admin
 from .models import (Camera, Zone, PPERule, VideoFile, Violation, Employee,
-                     ProcessedEvent, CameraSummary)
+                     ProcessedEvent, CameraSummary, Notification)
 
 
 class PPERuleInline(admin.TabularInline):
@@ -11,6 +11,7 @@ class PPERuleInline(admin.TabularInline):
 @admin.register(Zone)
 class ZoneAdmin(admin.ModelAdmin):
     inlines = [PPERuleInline]
+    
 
 
 @admin.register(Violation)
@@ -22,3 +23,4 @@ class ViolationAdmin(admin.ModelAdmin):
 admin.site.register(PPERule)
 for m in (Camera, VideoFile, Employee, ProcessedEvent, CameraSummary):
     admin.site.register(m)
+admin.site.register(Notification)

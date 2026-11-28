@@ -6,6 +6,15 @@ from drf_spectacular.utils import OpenApiExample, OpenApiParameter,extend_schema
 from rest_framework import mixins, viewsets
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from datetime import timedelta
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from .permissions import user_role
+from .recommendations import employee_recommendations, manager_recommendations
 
 from .models import Camera, CameraSummary, PPERule, VideoFile, Violation, Zone
 from .serializers import (CameraSerializer, CameraSummarySerializer,
@@ -140,7 +149,7 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         qs = Violation.objects.select_related("camera", "zone", "video")
         p = self.request.query_params
         for param, field in (("camera", "camera_id"), ("zone", "zone_id"),
-                             ("video", "video_id"), ("code", "code"), ("status", "status")):
+                             ("video", "video_id"), ("code", "code"), ("status", "status"), ("priority", "priority")):
             if p.get(param):
                 qs = qs.filter(**{field: p[param]})
         if p.get("date_from") and parse_datetime(p["date_from"]):
@@ -200,3 +209,26 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                     responses=OpenApiTypes.OBJECT)
     def get(self, request):
         return Response({"username": request.user.username, "role": user_role(request.user)})
+    
+class RecommendationsView(APIView):
+    """Менеджер/админ: общие рекомендации. Сотрудник: персональные (если есть привязка)."""
+
+    @extend_schema(summary="Рекомендации по статистике нарушений", responses=OpenApiTypes.OBJECT,
+                   parameters=[OpenApiParameter("days", int, description="Период в днях, по умолчанию 7"),
+                               OpenApiParameter("zone", int, description="Только эта зона (для менеджера)")])
+    def get(self, request):
+        try:
+            days = min(max(int(request.query_params.get("days", 7)), 1), 90)
+            zone = int(request.query_params["zone"]) if request.query_params.get("zone") else None
+        except ValueError:
+            raise ValidationError({"detail": "days и zone должны быть числами"})
+        since = timezone.now() - timedelta(days=days)
+        role = user_role(request.user)
+        if role in ("admin", "manager"):
+            items = manager_recommendations(since, zone=zone)
+        elif role == "employee":
+            employee = getattr(request.user, "employee_profile", None)
+            items = employee_recommendations(employee, since) if employee else []
+        else:
+            raise PermissionDenied()
+        return Response({"days": days, "scope": role, "count": len(items), "results": items})

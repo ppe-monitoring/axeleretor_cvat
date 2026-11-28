@@ -125,7 +125,8 @@ class ViolationEventSerializer(serializers.Serializer):
             if not zone:
                 raise serializers.ValidationError({"zone_id": "У этой камеры нет такой активной зоны"})
         else:
-            zone = zones.first()
+            zone = (zone_for_bbox(list(zones), attrs["bbox"], attrs.get("frame_width"), attrs.get("frame_height"))
+        or zones.first())
             if not zone:
                 raise serializers.ValidationError({"camera_id": "У камеры нет активной зоны"})
 
