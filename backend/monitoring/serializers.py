@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import (Camera, CameraSummary, PPERule, VideoFile, Violation, Zone)
+from .models import (Camera, CameraSummary, PPERule, VideoFile, Violation, Zone, ModelEvaluation)
 from .services import extract_video_metadata
 
 
@@ -125,7 +125,8 @@ class ViolationEventSerializer(serializers.Serializer):
             if not zone:
                 raise serializers.ValidationError({"zone_id": "У этой камеры нет такой активной зоны"})
         else:
-            zone = zones.first()
+            zone = (zone_for_bbox(list(zones), attrs["bbox"], attrs.get("frame_width"), attrs.get("frame_height"))
+        or zones.first())
             if not zone:
                 raise serializers.ValidationError({"camera_id": "У камеры нет активной зоны"})
 
@@ -139,3 +140,9 @@ class ViolationEventSerializer(serializers.Serializer):
         attrs["zone"] = zone
         attrs["timestamp"] = attrs.get("timestamp") or timezone.now()
         return attrs
+
+class ModelEvaluationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ModelEvaluation
+        fields = "__all__"
+        read_only_fields = ["created_at"]

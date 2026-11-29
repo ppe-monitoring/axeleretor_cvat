@@ -1,5 +1,6 @@
 from django.db import models
 from django.utils import timezone
+from django.conf import settings
 
 
 class Camera(models.Model):
@@ -22,9 +23,17 @@ class Zone(models.Model):
     camera = models.ForeignKey(Camera, on_delete=models.CASCADE, related_name="zones")
     name = models.CharField(max_length=100)
     is_active = models.BooleanField(default=True)
+    is_dangerous = models.BooleanField(default=False)
+    polygon = models.JSONField(null=True, blank=True)   # [[x, y], ...] в долях кадра 0..1
 
     def __str__(self):
         return f"{self.camera.name} / {self.name}"
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.is_dangerous:   # в опасной зоне обязательны все СИЗ
+            for code in PPERule.Code.values:
+                PPERule.objects.update_or_create(zone=self, code=code, defaults={"is_active": True})
+
 
 
 class PPERule(models.Model):
@@ -70,14 +79,8 @@ class Employee(models.Model):
     position = models.CharField(max_length=200, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
-
-class Employee(models.Model):
-    """Сотрудник. external_id связывает с внешней системой (СКУД)."""
-    external_id = models.CharField(max_length=100, unique=True)
-    full_name = models.CharField(max_length=200)
-    position = models.CharField(max_length=200, blank=True)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, null=True, blank=True,
+                            on_delete=models.SET_NULL, related_name="employee_profile")
 
     def __str__(self):
         return f"{self.full_name} ({self.external_id})"
@@ -85,7 +88,10 @@ class Employee(models.Model):
 
 class Violation(models.Model):
     """Один непрерывный период одного нарушения одного человека = одна запись."""
-
+    class Priority(models.TextChoices):
+        NORMAL = "normal", "Обычный"
+        HIGH = "high", "Повышенный"
+        
     class Status(models.TextChoices):
         NEW = "new", "Новая"
         CONFIRMED = "confirmed", "Подтверждена"
@@ -113,6 +119,8 @@ class Violation(models.Model):
     confidence = models.FloatField()                         # максимальная за период
     external_id = models.CharField(max_length=100, blank=True, db_index=True)  # для СКУД
     created_at = models.DateTimeField(auto_now_add=True)
+    priority = models.CharField(max_length=10, choices=Priority.choices,
+                            default=Priority.NORMAL, db_index=True)
 
     class Meta:
         ordering = ["-timestamp"]
@@ -121,6 +129,19 @@ class Violation(models.Model):
             models.Index(fields=["zone", "-timestamp"]),
             models.Index(fields=["camera", "code", "-timestamp"]),
         ]
+
+class Notification(models.Model):
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                  related_name="notifications")
+    violation = models.ForeignKey(Violation, on_delete=models.CASCADE, related_name="notifications")
+    personal = models.BooleanField(default=False)   # True = персональное сотруднику
+    text = models.CharField(max_length=300)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["recipient", "-created_at"])]        
 
 
 class ProcessedEvent(models.Model):
@@ -141,3 +162,22 @@ class CameraSummary(models.Model):
     class Meta:
         ordering = ["-timestamp"]
         indexes = [models.Index(fields=["camera", "-timestamp"])]
+
+class Shift(models.Model):
+    """Смена. Если end <= start, смена переходит через полночь (например 20:00-08:00)."""
+    name = models.CharField(max_length=50)
+    start = models.TimeField()
+    end = models.TimeField()
+
+    def __str__(self):
+        return self.name
+
+class ModelEvaluation(models.Model):
+    """Результат проверки модели на размеченных данных: tp/fp/fn по типу СИЗ."""
+    model_version = models.CharField(max_length=50)
+    dataset = models.CharField(max_length=100)
+    code = models.CharField(max_length=30, choices=PPERule.Code.choices)
+    tp = models.PositiveIntegerField()
+    fp = models.PositiveIntegerField()
+    fn = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)

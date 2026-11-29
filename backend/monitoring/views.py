@@ -2,19 +2,30 @@ import logging
 
 from django.db.models import Max
 from django.utils.dateparse import parse_datetime
-from drf_spectacular.utils import (OpenApiExample, OpenApiParameter,
-                                   extend_schema, extend_schema_view)
+from drf_spectacular.utils import OpenApiExample, OpenApiParameter,extend_schema, extend_schema_view, OpenApiTypes
 from rest_framework import mixins, viewsets
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from datetime import timedelta
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from .permissions import user_role
+from .recommendations import employee_recommendations, manager_recommendations
 
-from .models import Camera, CameraSummary, PPERule, VideoFile, Violation, Zone
-from .permissions import MLApiKey
+from .models import Camera, CameraSummary, PPERule, VideoFile, Violation, Zone, ModelEvaluation
 from .serializers import (CameraSerializer, CameraSummarySerializer,
                           PPERuleSerializer, VideoFileSerializer,
                           ViolationEventSerializer, ViolationSerializer,
-                          ViolationStatusSerializer, ZoneSerializer)
+                          ViolationStatusSerializer, ZoneSerializer, ModelEvaluationSerializer)
 from .services import register_event
+
+from rest_framework.views import APIView
+from .permissions import (AdminWriteManagerRead, MLApiKey,
+                          ViolationAcces, user_role)
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +39,7 @@ API_KEY_PARAM = OpenApiParameter(
 )
 class CameraViewSet(viewsets.ModelViewSet):
     serializer_class = CameraSerializer
-
+    permission_classes = [AdminWriteManagerRead]
     def get_queryset(self):
         return Camera.objects.annotate(ml_last_seen=Max("summaries__timestamp")).order_by("id")
 
@@ -40,7 +51,7 @@ class CameraViewSet(viewsets.ModelViewSet):
 )
 class ZoneViewSet(viewsets.ModelViewSet):
     serializer_class = ZoneSerializer
-
+    permission_classes = [AdminWriteManagerRead]
     def get_queryset(self):
         qs = Zone.objects.all().prefetch_related("rules").order_by("id")
         camera = self.request.query_params.get("camera")
@@ -50,6 +61,7 @@ class ZoneViewSet(viewsets.ModelViewSet):
 class PPERuleViewSet(viewsets.ModelViewSet):
     queryset = PPERule.objects.all().order_by("id")
     serializer_class = PPERuleSerializer
+    permission_classes = [AdminWriteManagerRead]
 
 
 class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
@@ -58,6 +70,7 @@ class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
     queryset = VideoFile.objects.all().order_by("-uploaded_at")
     serializer_class = VideoFileSerializer
     parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [AdminWriteManagerRead]
 
 
 @extend_schema_view(
@@ -75,7 +88,7 @@ class VideoFileViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
 class CameraSummaryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
                            viewsets.GenericViewSet):
     serializer_class = CameraSummarySerializer
-
+    permission_classes = [AdminWriteManagerRead]
     def get_permissions(self):
         return [MLApiKey()] if self.action == "create" else super().get_permissions()
 
@@ -125,7 +138,7 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                        mixins.CreateModelMixin, mixins.UpdateModelMixin,
                        viewsets.GenericViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
-
+    permission_classes = [ViolationAcces]
     def get_serializer_class(self):
         return ViolationStatusSerializer if self.action == "partial_update" else ViolationSerializer
 
@@ -136,13 +149,15 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         qs = Violation.objects.select_related("camera", "zone", "video")
         p = self.request.query_params
         for param, field in (("camera", "camera_id"), ("zone", "zone_id"),
-                             ("video", "video_id"), ("code", "code"), ("status", "status")):
+                             ("video", "video_id"), ("code", "code"), ("status", "status"), ("priority", "priority")):
             if p.get(param):
                 qs = qs.filter(**{field: p[param]})
         if p.get("date_from") and parse_datetime(p["date_from"]):
             qs = qs.filter(timestamp__gte=parse_datetime(p["date_from"]))
         if p.get("date_to") and parse_datetime(p["date_to"]):
             qs = qs.filter(timestamp__lte=parse_datetime(p["date_to"]))
+        if user_role(self.request.user) == "employee":
+            qs = qs.filter(employee__user=self.request.user)
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -183,5 +198,46 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             return Response({"results": results}, status=201 if created else 200)
 
         code = 201 if not errors else (207 if results else 400)
+
         return Response({"saved": len(results), "rejected": len(errors),
                          "results": results, "errors": errors}, status=code)
+
+    class MeView(APIView):
+        """Кто я: фронтенд по role показывает или скрывает кнопки."""
+
+    @extend_schema(summary="Текущий пользователь и его роль (admin / Manager / null)",
+                    responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        return Response({"username": request.user.username, "role": user_role(request.user)})
+    
+class RecommendationsView(APIView):
+    """Менеджер/админ: общие рекомендации. Сотрудник: персональные (если есть привязка)."""
+
+    @extend_schema(summary="Рекомендации по статистике нарушений", responses=OpenApiTypes.OBJECT,
+                   parameters=[OpenApiParameter("days", int, description="Период в днях, по умолчанию 7"),
+                               OpenApiParameter("zone", int, description="Только эта зона (для менеджера)")])
+    def get(self, request):
+        try:
+            days = min(max(int(request.query_params.get("days", 7)), 1), 90)
+            zone = int(request.query_params["zone"]) if request.query_params.get("zone") else None
+        except ValueError:
+            raise ValidationError({"detail": "days и zone должны быть числами"})
+        since = timezone.now() - timedelta(days=days)
+        role = user_role(request.user)
+        if role in ("admin", "manager"):
+            items = manager_recommendations(since, zone=zone)
+        elif role == "employee":
+            employee = getattr(request.user, "employee_profile", None)
+            items = employee_recommendations(employee, since) if employee else []
+        else:
+            raise PermissionDenied()
+        return Response({"days": days, "scope": role, "count": len(items), "results": items})
+    
+class ModelEvaluationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
+    """ML присылает tp/fp/fn по каждому типу СИЗ после проверки на размеченных данных."""
+    queryset = ModelEvaluation.objects.all()
+    serializer_class = ModelEvaluationSerializer
+    permission_classes = [AdminWriteManagerRead]
+
+    def get_permissions(self):
+        return [MLApiKey()] if self.action == "create" else super().get_permissions()
