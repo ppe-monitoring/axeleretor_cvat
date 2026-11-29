@@ -25,7 +25,7 @@ from .services import register_event
 
 from rest_framework.views import APIView
 from .permissions import (AdminWriteManagerRead, MLApiKey,
-                          ViolationAcces, user_role)
+                          ViolationAccess, user_role)
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +138,7 @@ class ViolationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                        mixins.CreateModelMixin, mixins.UpdateModelMixin,
                        viewsets.GenericViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
-    permission_classes = [ViolationAcces]
+    permission_classes = [ViolationAccess]
     def get_serializer_class(self):
         return ViolationStatusSerializer if self.action == "partial_update" else ViolationSerializer
 
@@ -241,3 +241,10 @@ class ModelEvaluationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
 
     def get_permissions(self):
         return [MLApiKey()] if self.action == "create" else super().get_permissions()
+
+class MeView(APIView):
+    """Кто я: фронтенд по role показывает или скрывает кнопки."""
+    @extend_schema(summary="Текущий пользователь и его роль (admin / manager / employee / null)",
+                   responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        return Response({"username": request.user.username, "role": user_role(request.user)})
