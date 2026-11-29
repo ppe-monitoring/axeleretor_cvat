@@ -15,10 +15,10 @@ def make_user(username, role=None):
     return user
 @override_settings(ML_API_KEY="")
 class ViolationApiTests(APITestCase):
-    self.client.force_authenticate(make_user("op_patch", "Manager"))
     url = "/api/violations/"
 
     def setUp(self):
+        self.client.force_authenticate(make_user("op_patch", "Manager"))
         self.camera = Camera.objects.create(name="Cam 1")
         self.zone = Zone.objects.create(camera=self.camera, name="Цех")
         PPERule.objects.create(zone=self.zone, code="NO_HELMET")
@@ -124,8 +124,8 @@ class ViolationApiTests(APITestCase):
 
 @override_settings(ML_API_KEY="")
 class SummaryApiTests(APITestCase):
-    self.client.force_authenticate(make_user("op_summary", "Manager"))
     def setUp(self):
+        self.client.force_authenticate(make_user("op_summary", "Manager"))
         self.camera = Camera.objects.create(name="Cam 1")
 
     def test_summary_sets_ml_online(self):
