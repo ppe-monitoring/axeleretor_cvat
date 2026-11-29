@@ -162,3 +162,22 @@ class CameraSummary(models.Model):
     class Meta:
         ordering = ["-timestamp"]
         indexes = [models.Index(fields=["camera", "-timestamp"])]
+
+class Shift(models.Model):
+    """Смена. Если end <= start, смена переходит через полночь (например 20:00-08:00)."""
+    name = models.CharField(max_length=50)
+    start = models.TimeField()
+    end = models.TimeField()
+
+    def __str__(self):
+        return self.name
+
+class ModelEvaluation(models.Model):
+    """Результат проверки модели на размеченных данных: tp/fp/fn по типу СИЗ."""
+    model_version = models.CharField(max_length=50)
+    dataset = models.CharField(max_length=100)
+    code = models.CharField(max_length=30, choices=PPERule.Code.choices)
+    tp = models.PositiveIntegerField()
+    fp = models.PositiveIntegerField()
+    fn = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)

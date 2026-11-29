@@ -16,11 +16,11 @@ from rest_framework.views import APIView
 from .permissions import user_role
 from .recommendations import employee_recommendations, manager_recommendations
 
-from .models import Camera, CameraSummary, PPERule, VideoFile, Violation, Zone
+from .models import Camera, CameraSummary, PPERule, VideoFile, Violation, Zone, ModelEvaluation
 from .serializers import (CameraSerializer, CameraSummarySerializer,
                           PPERuleSerializer, VideoFileSerializer,
                           ViolationEventSerializer, ViolationSerializer,
-                          ViolationStatusSerializer, ZoneSerializer)
+                          ViolationStatusSerializer, ZoneSerializer, ModelEvaluationSerializer)
 from .services import register_event
 
 from rest_framework.views import APIView
@@ -232,3 +232,12 @@ class RecommendationsView(APIView):
         else:
             raise PermissionDenied()
         return Response({"days": days, "scope": role, "count": len(items), "results": items})
+    
+class ModelEvaluationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
+    """ML присылает tp/fp/fn по каждому типу СИЗ после проверки на размеченных данных."""
+    queryset = ModelEvaluation.objects.all()
+    serializer_class = ModelEvaluationSerializer
+    permission_classes = [AdminWriteManagerRead]
+
+    def get_permissions(self):
+        return [MLApiKey()] if self.action == "create" else super().get_permissions()

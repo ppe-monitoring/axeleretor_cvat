@@ -1,5 +1,3 @@
-from django.db.models import Count, Sum
-from django.db.models.functions import TruncDay, TruncHour
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from drf_spectacular.types import OpenApiTypes
@@ -8,7 +6,10 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import CameraSummary, Violation
+from django.db.models import Case, CharField, Count, Q, Sum, Value, When
+from django.db.models.functions import TruncDay, TruncHour, TruncTime, TruncWeek
+from .models import CameraSummary, Shift, Violation, ModelEvaluation
+
 from .permissions import AdminWriteManagerRead
 
 
@@ -31,6 +32,17 @@ def _int_param(params, name):
         return int(raw)
     except ValueError:
         raise ValidationError({name: "Ожидается число"})
+
+def _shift_case(shifts):
+    """CASE WHEN по времени суток -> название смены (смены через полночь поддерживаются)."""
+    whens = []
+    for s in shifts:
+        if s.start < s.end:
+            cond = Q(local_time__gte=s.start, local_time__lt=s.end)
+        else:
+            cond = Q(local_time__gte=s.start) | Q(local_time__lt=s.end)
+        whens.append(When(cond, then=Value(s.name)))
+    return Case(*whens, default=Value("Вне смен"), output_field=CharField())
 
 
 class StatsView(APIView):
@@ -86,6 +98,26 @@ class StatsView(APIView):
         checked, violators = agg["checked"] or 0, agg["violators"] or 0
         compliance = round(100 * (1 - violators / checked), 1) if checked else None
 
+        by_shift = []
+        shifts = list(Shift.objects.all())
+        if shifts:
+            case = _shift_case(shifts)
+            counts = {r["shift"]: r["count"] for r in
+                      real.annotate(local_time=TruncTime("timestamp")).annotate(shift=case)
+                          .order_by().values("shift").annotate(count=Count("id"))}
+            checks = {r["shift"]: r for r in
+                      summaries.annotate(local_time=TruncTime("timestamp")).annotate(shift=case)
+                               .order_by().values("shift")
+                               .annotate(checked=Sum("people_checked"), violators=Sum("violators"))}
+            for name in [s.name for s in shifts] + ["Вне смен"]:
+                c, k = counts.get(name, 0), checks.get(name)
+                chk = (k["checked"] or 0) if k else 0
+                vio = (k["violators"] or 0) if k else 0
+                if name == "Вне смен" and not c and not chk:
+                    continue
+                by_shift.append({"shift": name, "violations": c, "people_checked": chk,
+                                 "compliance_percent": round(100 * (1 - vio / chk), 1) if chk else None})
+
         return Response({
             "interval": interval,
             "totals": {
@@ -95,7 +127,41 @@ class StatsView(APIView):
                 "violators": violators,
                 "compliance_percent": compliance,
             },
+            "by_shift": by_shift,
+            "timeline": timeline,
             "by_code": by_code,
             "by_zone": by_zone,
             "timeline": timeline,
         })
+def _ratio(a, b):
+    return round(a / b, 3) if b else None
+
+
+class ModelMetricsView(APIView):
+    permission_classes = [AdminWriteManagerRead]
+
+    @extend_schema(summary="Метрики модели: по проверкам операторов и по размеченным данным",
+                   responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        # 1) Оценка по статусам: подтверждено / ложное срабатывание (recall так не посчитать)
+        review = {}
+        for r in Violation.objects.order_by().values("model_version", "code", "status").annotate(n=Count("id")):
+            key = (r["model_version"], r["code"])
+            review.setdefault(key, {"confirmed": 0, "false_positive": 0, "new": 0})[r["status"]] = r["n"]
+        review_rows = [{"model_version": mv, "code": code, **v,
+                        "precision_estimate": _ratio(v["confirmed"], v["confirmed"] + v["false_positive"])}
+                       for (mv, code), v in sorted(review.items())]
+
+        # 2) Проверка на размеченных данных: последняя запись по (версия модели, код)
+        latest = {}
+        for e in ModelEvaluation.objects.order_by("-created_at"):
+            latest.setdefault((e.model_version, e.code), e)
+        evaluation = []
+        for (mv, code), e in sorted(latest.items()):
+            precision, recall = _ratio(e.tp, e.tp + e.fp), _ratio(e.tp, e.tp + e.fn)
+            f1 = round(2 * precision * recall / (precision + recall), 3) if precision and recall else None
+            evaluation.append({"model_version": mv, "code": code, "dataset": e.dataset,
+                               "tp": e.tp, "fp": e.fp, "fn": e.fn,
+                               "precision": precision, "recall": recall, "f1": f1,
+                               "evaluated_at": e.created_at})
+        return Response({"review": review_rows, "evaluation": evaluation})

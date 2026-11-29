@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import (Camera, CameraSummary, PPERule, VideoFile, Violation, Zone)
+from .models import (Camera, CameraSummary, PPERule, VideoFile, Violation, Zone, ModelEvaluation)
 from .services import extract_video_metadata
 
 
@@ -140,3 +140,9 @@ class ViolationEventSerializer(serializers.Serializer):
         attrs["zone"] = zone
         attrs["timestamp"] = attrs.get("timestamp") or timezone.now()
         return attrs
+
+class ModelEvaluationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ModelEvaluation
+        fields = "__all__"
+        read_only_fields = ["created_at"]
