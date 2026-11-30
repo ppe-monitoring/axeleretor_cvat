@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import (Camera, CameraSummary, PPERule, VideoFile, Violation, Zone, ModelEvaluation)
-from .services import extract_video_metadata
+from .services import extract_video_metadata, zone_for_bbox
 
 
 class CameraSerializer(serializers.ModelSerializer):
