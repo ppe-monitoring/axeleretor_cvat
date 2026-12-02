@@ -37,6 +37,28 @@ export async function apiSend(method, path, body) {
 }
 export const apiPatch = (path, body) => apiSend('PATCH', path, body)
 
+/** Загрузка файла (multipart) с прогрессом. fetch не умеет прогресс загрузки, поэтому XMLHttpRequest. */
+export function apiUpload(path, formData, { onProgress, signal } = {}) {
+  if (USE_MOCK) return import('./mockApi').then((m) => m.mockUpload(formData, { onProgress, signal }))
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${BASE}${path}`)
+    xhr.setRequestHeader('Accept', 'application/json') // Content-Type с boundary браузер выставит сам
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded, e.total) }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try { resolve(JSON.parse(xhr.responseText)) } catch { resolve(null) }
+      } else {
+        reject(new ApiError(xhr.status, xhr.responseText))
+      }
+    }
+    xhr.onerror = () => reject(new Error('network'))
+    xhr.onabort = () => reject(new DOMException('Загрузка отменена', 'AbortError'))
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    xhr.send(formData)
+  })
+}
+
 /** Ошибка DRF { поле: ['текст'] } → { fields, message } для показа в форме. */
 export function parseApiError(err) {
   if (!(err instanceof ApiError)) return { fields: {}, message: 'Нет связи с сервером' }
@@ -89,6 +111,14 @@ export const api = {
     rule ? apiSend('PATCH', `/api/ppe-rules/${rule.id}/`, { is_active: enabled })
          : apiSend('POST', '/api/ppe-rules/', { zone, code, is_active: true }),
   video: (id) => apiGet(`/api/videos/${id}/`),
+  videos: () => fetchAll('/api/videos/'),
+  uploadVideo: (file, camera, opts) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (camera) fd.append('camera', camera)
+    return apiUpload('/api/videos/', fd, opts)
+  },
+  deleteVideo: (id) => apiSend('DELETE', `/api/videos/${id}/`),
   // все нарушения с даты (для рекомендаций); до 20 страниц × 50
   violationsSince: (date_from) => fetchAll('/api/violations/', { date_from }, 20),
   setViolationStatus: (id, status) => apiPatch(`/api/violations/${id}/`, { status }),
@@ -184,5 +214,9 @@ export const api = {
 //   setZoneRule: ({ zone, code, enabled, rule }) =>
 //     rule ? apiSend('PATCH', `/api/ppe-rules/${rule.id}/`, { is_active: enabled })
 //          : apiSend('POST', '/api/ppe-rules/', { zone, code, is_active: true }),
+//   video: (id) => apiGet(`/api/videos/${id}/`),
+//   // все нарушения с даты (для рекомендаций); до 20 страниц × 50
+//   violationsSince: (date_from) => fetchAll('/api/violations/', { date_from }, 20),
 //   setViolationStatus: (id, status) => apiPatch(`/api/violations/${id}/`, { status }),
 // }
+
