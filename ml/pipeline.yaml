@@ -1,12 +1,21 @@
+
 person_model: yolov8n.pt
-ppe_model: ppe_v2.pt
-model_version: yolov8n-ppe-v2
+ppe_model: ppe_new.pt
+model_version: yolov8n-ppe-0.1
+
 tracker: bytetrack.yaml
+
 imgsz: 640
 iou: 0.5
+
 person_conf: 0.3
 ppe_conf: 0.25
-ppe_class_conf: {}
+
+ppe_class_conf:
+  NO-Hardhat: 0.3
+  NO-Safety Vest: 0.3
+  NO-Glove: 0.3
+
 stream_fps: 10
 
 items:
@@ -15,11 +24,13 @@ items:
     negative: NO-Hardhat
     code: NO_HELMET
     region: [0.0, 0.40]
+
   vest:
     positive: Safety Vest
     negative: NO-Safety Vest
     code: NO_VEST
     region: [0.10, 0.75]
+
   gloves:
     positive: Glove
     negative: NO-Glove
@@ -33,6 +44,7 @@ rules:
   pos_rate_max: 0.15
   min_containment: 0.5
   min_person_height_frac: 0.15
+
   absence_enabled:
     helmet: true
     vest: true

@@ -5,3 +5,31 @@ __pycache__/
 backend/media/
 backend/staticfiles/
 *.sqlite3
+
+# IDE
+.idea/
+
+# Python
+*.pyc
+__pycache__/
+
+# Frontend dependencies and builds
+node_modules/
+dist/
+build/
+
+# Test videos
+*.mp4
+*.avi
+*.mov
+
+# ML models and generated results
+*.pt
+ml/outputs_tracking/
+ml/fps_report/
+ml/logs/
+runs/
+
+# Local environment
+.env.*
+!.env.example

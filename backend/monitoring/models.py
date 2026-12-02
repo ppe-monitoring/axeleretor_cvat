@@ -58,8 +58,24 @@ class PPERule(models.Model):
 
 
 class VideoFile(models.Model):
-    camera = models.ForeignKey(Camera, null=True, blank=True, on_delete=models.SET_NULL, related_name="videos")
-    file = models.FileField(upload_to="videos/%Y/%m/%d/")
+    class ProcessingStatus(models.TextChoices):
+        PENDING = "pending", "Ожидает обработки"
+        PROCESSING = "processing", "Обрабатывается"
+        COMPLETED = "completed", "Обработано"
+        FAILED = "failed", "Ошибка обработки"
+
+    camera = models.ForeignKey(
+        Camera,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="videos",
+    )
+
+    file = models.FileField(
+        upload_to="videos/%Y/%m/%d/"
+    )
+
     original_name = models.CharField(max_length=255)
     size_bytes = models.BigIntegerField(default=0)
     duration_sec = models.FloatField(null=True, blank=True)
@@ -68,6 +84,27 @@ class VideoFile(models.Model):
     width = models.IntegerField(null=True, blank=True)
     height = models.IntegerField(null=True, blank=True)
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    processing_status = models.CharField(
+        max_length=20,
+        choices=ProcessingStatus.choices,
+        default=ProcessingStatus.PENDING,
+        db_index=True,
+    )
+
+    processing_error = models.TextField(
+        blank=True,
+        default="",
+    )
+
+    processed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True,
+    )
 
     def __str__(self):
         return self.original_name

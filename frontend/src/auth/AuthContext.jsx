@@ -1,11 +1,23 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
-import { ROLES, hasPermission } from './roles'
 
-// ВРЕМЕННО: на бэкенде нет авторизации, поэтому роль выбирается переключателем
-// и хранится в localStorage. Это только интерфейс: защиты данных он не даёт.
-// В боевой версии роль должна приходить с бэкенда (например GET /api/me/ → { role }),
-// переключатель убирается, а DEMO_SWITCH становится false.
-const DEMO_SWITCH = import.meta.env.DEV || import.meta.env.VITE_USE_MOCK === '1'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
+
+import { ROLES, hasPermission } from './roles'
+import {
+  loginRequest,
+  clearTokens,
+  getAccessToken,
+} from '../api/client'
+
+const DEMO_SWITCH =
+  import.meta.env.DEV || import.meta.env.VITE_USE_MOCK === '1'
+
 const KEY = 'siz.demoRole'
 
 function loadRole() {
@@ -21,11 +33,57 @@ const Ctx = createContext(null)
 
 export function AuthProvider({ children }) {
   const [role, setRoleState] = useState(loadRole)
+  const [isAuthenticated, setIsAuthenticated] = useState(
+    () => Boolean(getAccessToken()),
+  )
+  const [authLoading, setAuthLoading] = useState(true)
+  const [username, setUsername] = useState('')
+
+  // Проверяем наличие сохранённой сессии
+  useEffect(() => {
+    setIsAuthenticated(Boolean(getAccessToken()))
+    setAuthLoading(false)
+  }, [])
+
+  // Если API-клиент завершил сессию из-за ошибки обновления токена
+  useEffect(() => {
+    const handleLogout = () => {
+      setIsAuthenticated(false)
+      setUsername('')
+    }
+
+    window.addEventListener('auth:logout', handleLogout)
+
+    return () => {
+      window.removeEventListener('auth:logout', handleLogout)
+    }
+  }, [])
+
+  const login = useCallback(async (user, password) => {
+    const data = await loginRequest(user, password)
+
+    setUsername(user)
+    setIsAuthenticated(true)
+
+    return data
+  }, [])
+
+  const logout = useCallback(() => {
+    clearTokens()
+    setIsAuthenticated(false)
+    setUsername('')
+  }, [])
 
   const setRole = useCallback((r) => {
     if (!ROLES[r]) return
+
     setRoleState(r)
-    try { localStorage.setItem(KEY, r) } catch { /* хранилище недоступно */ }
+
+    try {
+      localStorage.setItem(KEY, r)
+    } catch {
+      // Хранилище недоступно
+    }
   }, [])
 
   const value = useMemo(
@@ -35,19 +93,37 @@ export function AuthProvider({ children }) {
       setRole,
       can: (perm) => hasPermission(role, perm),
       canSwitchRole: DEMO_SWITCH,
+
+      isAuthenticated,
+      authLoading,
+      username,
+      login,
+      logout,
     }),
-    [role, setRole],
+    [
+      role,
+      setRole,
+      isAuthenticated,
+      authLoading,
+      username,
+      login,
+      logout,
+    ],
   )
+
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
 export function useAuth() {
   const v = useContext(Ctx)
-  if (!v) throw new Error('useAuth нужно вызывать внутри <AuthProvider>')
+
+  if (!v) {
+    throw new Error('useAuth нужно вызывать внутри <AuthProvider>')
+  }
+
   return v
 }
 
-/** <Can perm="violations.review">…</Can> — показывает детей только при наличии права. */
 export function Can({ perm, children, fallback = null }) {
   return useAuth().can(perm) ? children : fallback
 }
