@@ -1,18 +1,34 @@
+
 import { useState } from 'react'
 import Sidebar from './components/Sidebar'
 import RoleSwitcher from './auth/RoleSwitcher'
+import Login from './auth/Login'
 import { AuthProvider, useAuth } from './auth/AuthContext'
 import { PAGES } from './pages/registry'
 
 function Shell() {
-  const { role, roleInfo, can, canSwitchRole } = useAuth()
+  const {
+    role,
+    roleInfo,
+    can,
+    canSwitchRole,
+    logout,
+    username,
+  } = useAuth()
+
   const [page, setPage] = useState(null)
 
-  // Только страницы, разрешённые роли. «Права роли» доступны всем, поэтому список не пуст.
   const items = PAGES.filter((p) => can(p.perm))
-  // Если выбранной страницы у роли нет (после смены роли) — открываем стартовую страницу роли.
+
   const current =
-    items.find((p) => p.key === page) ?? items.find((p) => p.key === roleInfo.home) ?? items[0]
+    items.find((p) => p.key === page) ??
+    items.find((p) => p.key === roleInfo.home) ??
+    items[0]
+
+  if (!current) {
+    return <div className="p-8">Нет доступных страниц</div>
+  }
+
   const Page = current.component
 
   return (
@@ -22,50 +38,71 @@ function Shell() {
         items={items}
         onNavigate={setPage}
         roleLabel={roleInfo.label}
-        footer={canSwitchRole ? <RoleSwitcher /> : null}
+        footer={
+          canSwitchRole ? (
+            <div className="space-y-3">
+              <RoleSwitcher />
+              <button
+                onClick={logout}
+                className="w-full rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+              >
+                Выйти из системы
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={logout}
+              className="w-full rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+            >
+              Выйти из системы
+            </button>
+          )
+        }
       />
+
       <main className="flex min-w-0 flex-1 flex-col gap-5 px-7 py-6">
+        <div className="flex items-center justify-end gap-3">
+          {username && (
+            <span className="text-sm text-gray-500">
+              {username}
+            </span>
+          )}
+        </div>
+
         {import.meta.env.VITE_USE_MOCK === '1' && (
-          <div className="self-start rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-ink">Демо-данные (mock)</div>
+          <div className="self-start rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-ink">
+            Демо-данные (mock)
+          </div>
         )}
+
         <Page key={`${role}-${current.key}`} />
       </main>
     </div>
   )
 }
 
+function AppContent() {
+  const { isAuthenticated, authLoading } = useAuth()
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        Проверка авторизации...
+      </div>
+    )
+  }
+
+  if (!isAuthenticated) {
+    return <Login />
+  }
+
+  return <Shell />
+}
+
 export default function App() {
   return (
     <AuthProvider>
-      <Shell />
+      <AppContent />
     </AuthProvider>
   )
 }
-
-// import { useState } from 'react'
-// import Sidebar from './components/Sidebar'
-// import Dashboard from './pages/Dashboard'
-// import Cameras from './pages/Cameras'
-// import Journal from './pages/Journal'
-// import CameraManagement from './pages/CameraManagement'
-
-// const PAGES = { dashboard: Dashboard, cameras: Cameras, journal: Journal, 'manage-cameras': CameraManagement }
-
-// export default function App() {
-//   const [page, setPage] = useState('dashboard')
-//   const Page = PAGES[page] ?? Dashboard // остальные разделы пока ведут на дашборд
-
-//   return (
-//     <div className="flex min-h-screen">
-//       <Sidebar active={page} onNavigate={setPage} />
-//       <main className="flex min-w-0 flex-1 flex-col gap-5 px-7 py-6">
-//         {import.meta.env.VITE_USE_MOCK === '1' && (
-//           <div className="self-start rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-ink">Демо-данные (mock)</div>
-//         )}
-//         <Page />
-//       </main>
-//     </div>
-//   )
-// }
-
-

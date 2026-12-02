@@ -1,9 +1,22 @@
+
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from .stats import ModelMetricsView, StatsView        
-from .views import (CameraSummaryViewSet, CameraViewSet, MeView, PPERuleViewSet,
-                    VideoFileViewSet, ViolationViewSet, ZoneViewSet, RecommendationsView,
-                    ModelEvaluationViewSet)
+
+from .stats import ModelMetricsView, StatsView
+from .views import (
+    CameraSummaryViewSet,
+    CameraViewSet,
+    MeView,
+    PPERuleViewSet,
+    VideoFileViewSet,
+    ViolationViewSet,
+    ZoneViewSet,
+    RecommendationsView,
+    ModelEvaluationViewSet,
+    MLZonesView,
+    MLVideoQueueView,
+)
+
 router = DefaultRouter()
 router.register("cameras", CameraViewSet, basename="camera")
 router.register("zones", ZoneViewSet, basename="zone")
@@ -20,4 +33,6 @@ urlpatterns = [
     path("auth/me/", MeView.as_view(), name="me"),
     path("", include(router.urls)),
     path("recommendations/", RecommendationsView.as_view(), name="recommendations"),
+    path("ml/zones/", MLZonesView.as_view(), name="ml-zones"),
+    path("ml/videos/", MLVideoQueueView.as_view(), name="ml-video-queue"),
 ]

@@ -11,7 +11,7 @@ services:
     ports:
       - "${DB_HOST_PORT:-5433}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data   
+      - pgdata:/var/lib/postgresql/data
     networks:
       - ppe-net
     healthcheck:
@@ -36,13 +36,38 @@ services:
       SECRET_KEY: ${SECRET_KEY:-dev-secret-change-me}
       DEBUG: ${DEBUG:-1}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      ML_API_KEY: ${ML_API_KEY:-}
     ports:
       - "8000:8000"
     volumes:
-      - ./backend:/app   
+      - ./backend:/app
+      - ./ml/outputs_tracking:/app/media/processed:ro
     depends_on:
       db:
-        condition: service_healthy   # backend стартует только после того, как БД готова
+        condition: service_healthy
+    networks:
+      - ppe-net
+
+  ml:
+    build: ./ml
+    container_name: ppe-ml
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DJANGO_API_URL: http://backend:8000
+      ML_API_KEY: ${ML_API_KEY:-}
+      MEDIA_ROOT: /app/media
+      WORKER_POLL_INTERVAL: "5"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./backend/media:/app/media:ro
+      - ./ml/outputs_tracking:/app/outputs_tracking
+      - ./ml/logs:/app/logs
+    depends_on:
+      backend:
+        condition: service_started
     networks:
       - ppe-net
 
